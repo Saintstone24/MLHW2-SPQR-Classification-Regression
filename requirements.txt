@@ -1,0 +1,11 @@
+numpy
+pandas
+pyarrow
+matplotlib
+seaborn
+pillow
+scikit-learn
+torch
+torchvision
+torchinfo
+ray[tune]

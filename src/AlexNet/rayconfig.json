@@ -1,0 +1,26 @@
+{
+    "model" : {
+        "name" : "alexnet",
+        "pretrained" : false
+    },
+    "data" : {
+        "test_ratio" : 0.3,
+        "validation_ratio" : 0.2
+    },
+    "ray" : {
+        "num_trials" : 64,
+        "num_epochs" : 32,
+        "smoke_testing" : true,
+        "max_checkpoints" : 3,
+        "experiment_name" : "AlexNetModular",
+        "grace_period" : 1,
+        "reduction_factor" : 2,
+        "gpu_usage" : 0.45,
+        "cpu_usage" : 5
+    },
+    "paths" : {
+        "model_save_path": "alexnet-ray-model.pth",
+        "plot_save_path": "alexnet-ray-training-diagrams",
+        "log_file": "alexnet-ray-training.log"
+    }
+}

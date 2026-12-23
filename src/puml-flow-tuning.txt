@@ -1,0 +1,71 @@
+@startuml
+skinparam style strictuml
+
+start
+:<b>main()</b>;
+:Initialize <b>RayTuner</b>(config_path);
+:<b>RayTuner.load_configuration()</b>
+(Reads JSON config);
+
+:<b>RayTuner.run()</b>;
+:Get Search Space
+(lr, batch_size, augmentations, etc.);
+:Setup <b>ASHAScheduler</b>;
+:Initialize <b>tune.Tuner</b>;
+
+partition "Ray Tune Execution (tuner.fit)" {
+    :Start Trials (Parallel/Sequential);
+
+    note right
+      This block runs multiple times
+      based on 'num_trials'
+    end note
+
+    partition "train_model(config)" {
+        :<b>load_model()</b>
+        (Initializes architecture based on name);
+        :Setup Device (CPU/GPU);
+
+        if (use_class_weighting?) then (yes)
+            :<b>load_data()</b>;
+            :<b>compute_class_weights()</b>;
+            :Set Loss criteria with weights;
+        else (no)
+            :Set Standard CrossEntropyLoss;
+        endif
+
+        if (smoke_test?) then (yes)
+            :Load Fake Data;
+        else (no)
+            :<b>combine_transforms()</b>
+            (Add augmentation if enabled);
+            :<b>load_data()</b>
+            (Train/Test split);
+        endif
+
+        :<b>create_dataloaders()</b>
+        (Train/Val split);
+
+        :Restore Checkpoint (if exists);
+
+        repeat :For each epoch;
+            :<b>Training Loop</b>
+            (Forward -> Backward -> Optimizer);
+            :<b>Validation Loop</b>
+            (Evaluate on Val Set);
+            :Calculate Metrics
+            (Loss, Accuracy, F1, Confusion Matrix);
+            :<b>tune.report()</b> & Save Checkpoint;
+        repeat while (epoch < max_epochs)
+    }
+}
+
+:Get <b>best_result</b> based on F1 Score;
+:<b>RayTuner.test_best_model(best_result)</b>;
+:Load Best Checkpoint;
+:Evaluate on Test Set
+(Metrics: F1 Macro/Micro, Precision, Recall);
+:Save Final Confusion Matrix & Report;
+
+stop
+@enduml

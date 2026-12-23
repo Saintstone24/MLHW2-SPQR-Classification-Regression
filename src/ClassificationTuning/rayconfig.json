@@ -1,0 +1,28 @@
+{
+    "model" : {
+        "name" : "alexnet",
+        "pretrained" : true
+    },
+    "data" : {
+        "test_ratio" : 0.3,
+        "validation_ratio" : 0.2,
+        "random_seed" : 24
+    },
+    "ray" : {
+        "num_trials" : 64,
+        "num_epochs" : 100,
+        "smoke_testing" : false,
+        "max_checkpoints" : 3,
+        "experiment_name" : "alexnet_retrained_from-scratch",
+        "grace_period" : 3,
+        "reduction_factor" : 2,
+        "gpu_usage" : 1,
+        "cpu_usage" : 14
+    },
+    "paths" : {
+        "model_save_path": "alexnet-retrained-from-scratch-ray-model.pth",
+        "plot_save_path": "alexnet-retrained-from-scratch-ray-training-diagrams",
+        "log_dir": "./alexnet_from-scratch/",
+        "log_filename": "alexnet-retrained-from-scratch-ray-training.log"
+    }
+}

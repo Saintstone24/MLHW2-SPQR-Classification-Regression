@@ -1,0 +1,462 @@
+#+TITLE: Image Classification and Regression on the SPQR RoboCup dataset
+#+SUBTITLE: A research homework for Machine Learning (a.y. 2025/26, MARR)
+#+DATE: \today
+
+# --- OPTION SETTINGS ---
+# Disable the default Org title generation so we can customize the title page manually
+#+OPTIONS: title:nil toc:nil
+
+# --- LATEX PACKAGES & STYLING ---
+#+LATEX_CLASS: article
+#+LATEX_HEADER: \usepackage[margin=1in]{geometry}
+# #+LATEX_HEADER: \usepackage{mathpazo}              % Palatino font
+#+LATEX_HEADER: \usepackage{hyperref}              % Clickable links for emails
+#+LATEX_HEADER: \usepackage{titlesec}              % Required to force page breaks
+#+LATEX_HEADER: \usepackage{subcaption}
+#+bibliography: bibliography.bib
+#+cite_export: biblatex
+#+latex_header: \PassOptionsToPackage{style=numeric, sorting=none}{biblatex}
+
+# --- GIF! ---
+#+LATEX_HEADER: \usepackage{movie15}
+
+# --- NEW PAGE PER SECTION ---
+# page break before every top-level section
+#+LATEX_HEADER: \newcommand{\sectionbreak}{\clearpage}
+
+#+LATEX: \author{\textbf{Pietrosanti Tommaso} \\ Sapienza University of Rome \\ \texttt{\href{mailto:pietrosanti.1994391@studenti.uniroma1.it}{pietrosanti.1994391@studenti.uniroma1.it}} \\ \texttt{\href{mailto:saintstone.t@gmail.com}{saintstone.t@gmail.com}}}
+#+LATEX: \maketitle
+#+LATEX: \thispagestyle{empty}
+#+LATEX: \clearpage
+
+# Table of Contents
+#+TOC: headlines 2
+
+* Introduction
+** Problem Description
+The tasks we faced for this second homework had to do with image classification and image regression. More specifically, the first task consisted of correctly classifying each object in the images into one of the five classes available: robot, ball, goalspot, goalpost, centerspot; the second one required finding the "centers" of the given bounding boxes for each object in each image. As we will see, decent results can be obtained with decently sized models.
+
+#+BEGIN_EXPORT latex
+\begin{figure}[h]
+    \centering
+    \includemovie{10cm}{10cm}{../anim.gif}
+    \caption{You may not be able to see this depending on which app you use to read the PDF, but there should be an animation of the match played. If that is the case, refer to the \texttt{anim.gif} file in the zip folder (\texttt{report} subdirectory)}
+    \hfill{}
+    \label{vid:my_animation}
+\end{figure}
+#+END_EXPORT
+
+With respect to the first homework, where good results were hard to obtain due to the underlying complexity of the problem, this time there surely were a plethora of possibilities to solve both problems in a reasonably satisfying way. More in detail, the classification part gave promising starting results from the first experiment, with high accuracy and reasonably high precision and recall. As for the regression section, while the results themselves are certainly not up to a production level, they can still be appreciated given the complexity of the problem.
+
+** Initial Intuition
+*** Classification
+I was almost too certain that /transfer learning/ would have solved this task with little to no effort, reaching high accuracy in a few epochs. This intuition, as we will see, was in fact correct. Models trained on vast datasets with powerful hardware are a precious treasure for tasks like this one, though perfection is obviously not to be expected.
+*** Regression
+As briefly mentioned before, this part was definitely harder. One major issue lies in the requirements: to match bounding box centers - from now on simply called /centers/ - on images where there may be many objects of the same class and, more in general, many objects of many classes.
+
+- First of all, since for any given image there can be more centers, the relation between the set of images and the set of vectors in \(\mathbb{R}^2\) is not a function.
+- Having said that, even if we consider the relation between the ordered pairs of images and class labels to \(\mathbb{R}^2\) we still are not talking about a function, since there are images with multiple objects belonging to the same class
+
+In order to discuss a properly defined function, we would need to change the co-domain from \(\mathbb{R}^2\) to its power set \(\mathbb{P}(\mathbb{R}^2)\), since each image maps to a subset of vectors in \(\mathbb{R}^2\). Truth be told, since we are talking about pixels and discretized images, it would be more reasonable to say we are dealing with a subset of \(\mathbb{P}(\mathbb{N}^2)\) assuming a proper codification of pixels in the image. In order to do that, however, we would need a learner that produces a varying size prediction. This, although possible, was deemed out of scope: more about the matter will be discussed at the end of the report. Instead, I tried building a neural network model that learns a pseudofunction \(\tilde f\) which asks said model to predict any one of the given centers for the image, with each center belonging to the same class.
+
+** Report Structure
+The report will continue as described:
+- First we will quickly review what tools were used to train and test the models, which was the hardware the experiments ran on and which guides that made writing the code possible. We will also briefly discuss the dataset and the main protagonist of the training and tuning part of the homework, /RayTune/.
+- The [[*Classification][classification]] section will explore the experiments made for said task, analyzing which was the best model to start from and what combination of hyperparameters was best to use.
+- The [[*Regression][regression]] section, as one would expect, will discuss how the regression task was handled. We will see which custom model was optimal for the task and the results it yielded.
+- Sect.[[*Improvements]] will discuss improvements, both those that have been made with respect to the previous homework for the course as well as the ones which can still be made. Sect.[[*Further works]] will then discuss further works right before a closing statement in Sect.[[*Final note]].
+
+* Support
+** Hardware
+All computations have been done with a /GeForce 5060 Laptop GPU/ and a Ryzen 7 16 cores 5GHz processor. To be specific, the laptop used is a Lenovo LOQ 15 2025 (/83JG LOQ 15AHP10/), with 32GB of DDR5 memory; the operating system used was Ubuntu 24.04 LTS.
+For some tests, this was surprisingly not enough. However, I find it reasonable to believe that those failed experiments were either (i) not within a reasonable scope for the project or (ii) not an optimal nor promising direction to go towards. More on this matter will be discussed in Sect.[[*Regression]].
+
+** Software
+*** Use of Generative Artificial Intelligence
+Referring back to the first homework, this time the use of generative Artificial Intelligence was limited to refactoring and comment generation. In fact, all the relevant code - the one that was used to test the models, plot the results, analyze the dataset, create a PyTorch compatible dataset and so on - has been entirely written without the use of any programming assistant (unless clearly stated otherwise in the source files, like for the colorful logging script that was generated through one such tool).
+
+These tools have been used to reorganize code and add comments that could be of help when coming back to the project or to make them more readable to an external interested viewer. This shift in modus has proven useful in different ways which will be discussed in Sect.[[*Improvements]]. The main references for writing code have been the documentations of each of the tools[cite:@noauthor_hyperparameter_nodate; @noauthor_introduction_nodate; @noauthor_user_nodate; @noauthor_numpy_nodate; @noauthor_how_nodate; @noauthor_quickstart_nodate].
+*** Libraries
+**** Standard toolkit
+Only convolutional neural networks have been tested. They have all been built with and for =PyTorch=[cite:@paszke_pytorch_2019]. Visualization have been made using =matplotlib=[cite:@hunter_matplotlib_2007] and =seaborn=[cite:@waskom_seaborn_2021]. Data handling involved the use of =numpy=[cite:@harris_array_2020] and =pandas=[cite:@team_pandas-devpandas_2025]. For the sake of brevity, nothing more is said about the libraries cited.
+**** RayTune
+One library I wanted to give more space to is =RayTune=[cite:@liaw_tune_2018]. I discovered this tool while reading the PyTorch documentation[cite:@noauthor_hyperparameter_nodate; @noauthor_how_nodate] and I was pleased to use it. In short, RayTune allows one to define a search space programmatically, streamlining the hyperparameter tuning process and eliminating human biases when choosing parameters (/why should the learning rate be either \(0.1\) or \(0.01\) and not \(0.075324\)?/). Hyperparameter tuning was then done following the mentioned guides on RayTune and PyTorch.
+*** A note on the given dataset
+When studying the dataset, I noticed that some filenames mentioned in the =bbox_annotations.csv= file were not in fact present in the images directory. I discovered the discrepancy in the dataset using an analysis script with pandas and seaborn when trying to display data. The filenames of the files which were not given have been eliminated from the annotations file that was effectively used during training and testing. A list of the missing files is given in a =.txt= format in the zipped code sent alongside this report.
+
+Despite the missing data, the internal distribution of classes in the dataset was not really affected if not in size.
+
+#+begin_export latex
+\label{fig:dataset-comparison}
+\begin{figure}[h]
+    \centering
+    \begin{subfigure}[b]{0.45\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../images/dataset_visualization.png}
+        \label{fig:dataset-original-dist}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.45\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../images/dataset_visualization_purged_df.png}
+        \label{fig:dataset-purged-dist}
+    \end{subfigure}
+    \caption{Dataset analysis with respect to image type and class frequency. The original dataset is on the left whilst the reduced dataset is on the right}
+    \label{fig:datasets-compared}
+\end{figure}
+#+end_export
+
+When compared with the original dataset, the reduced dataset has around \(32.63\%\) fewer files and \(32.73\%\) fewer objects. The fact that the data distribution between the classes remained practically the same may be a proof of manual removal of certain files, while this is and will of course remain a conjecture. The mean number of objects per file is \(2.5\) for *both* datasets and the average number of classes per file (\(1.7\)) is also shared. The fact that there are on average more objects of the same class in each image confirms the problems that were highlighted [[*Initial Intuition][previously]] when discussing the Regression task.
+
+
+* Classification
+** Dataset Creation and manipulation
+
+Before training any model, I needed to wrap the provided data into a structure compatible with the PyTorch ecosystem. Therefore, I implemented a custom class, =SpqrClassificationSet=, inheriting from =torch.utils.data.Dataset=. This class handles the loading of images and their corresponding labels from the CSV annotations file.
+
+The raw images in the dataset represent the full field of view of the robot, both from the "upper" and the "lower" camera, but the classification task targets specific objects within those scenes (e.g., a ball or a robot). To make the problem easier - as suggested! - I added cropping inside the =getitem= method, where I used the bounding box coordinates \(x_{min},y_{min},x_{max},y_{max}\) provided in the annotations to crop the image, isolating the object of interest before any further processing.
+
+Once cropped, the images vary significantly in size but standard architectures like AlexNet typically require a fixed-size input, 224×224 pixels for Alexnet. Therefore, a resizing transform was applied immediately after cropping to standardize the input dimensions.
+
+It is finally worth noting that as I came to discover while researching models for this part there are ways to make a model robust to images of varying size. One way to do this is with unitary /Adaptive Average Pooling/, which we will see again in Sect.[[*Regression]].
+
+** First Experiments with AlexNet
+
+#+begin_export latex
+\label{fig:alexnet-comparison}
+\begin{figure}[h]
+    \centering
+    \begin{subfigure}[b]{0.9\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../images/alexnet-pretrained.png}
+        \label{fig:alexnet-pretrained-dist}
+    \end{subfigure}
+
+    \par\bigskip
+
+    \begin{subfigure}[b]{0.9\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../images/alexnet-noweights.png}
+        \label{fig:alexnet-scratch-dist}
+    \end{subfigure}
+
+    \caption{Comparative results of AlexNet training. The small number of epochs denotes no improvements in the last epochs. On the top: training with PyTorch default weights for AlexNet (ImageNet). On the bottom: training without pretrained weights. The unorthodox batch size of 124 was mistakenly used instead of 128}
+    \label{fig:alexnet-compared}
+\end{figure}
+#+end_export
+To familiarize with the task, I first tried building a simple script that utilizes AlexNet, both with and without pretrained weights. I took note of the train and validation losses as well as accuracy - both global and per class. The run configs can be seen in the image below, where the =config.json= file is visualized. The structure of this config has been the base for another config, =rayconfig.json=, which I later used only for hyperparameter tuning with Ray on classification. While I still believed that an external json that kept all the configs in one accessible place was still a good idea, I did not replicate a similar scheme for the regression task since I also experienced hardships in keeping track of all the different trials and tuning runs I made.
+
+#+CAPTION: Json Config for AlexNet training. This structure was replicated in a similar way for Classification Hyperparameter Tuning.
+#+NAME:   fig:alexnet-config
+#+ATTR_LATEX: :width 0.6\textwidth
+[[../images/alexnet-training-config.png]]
+
+The similarity in the results may derive from the fact that only the parameters of the convolutional layers were frozen, whereas everything else was trainable. Even in that case, the pretrained default weights of PyTorch are a reasonably better initialization and this shows from the initial epochs. While the obtained results would probably be sufficient to call the problem "solved", I decided to further analyze the performance with varying models and configurations in terms of image augmentation, learning rate, weight decay and so on. I also tried writing my first RayTune script, which still lives inside the =AlexNet= folder. This was the starting block for the tuning script inside =ClassificationTuning= folder, where the real trials have been executed. The criterion used for this script as well as for any other for this part is cross entropy loss whereas the optimizer used in this case depended on the config (either ADAM or SGD). When moving onto tuning, SGD has been the default.
+
+** Transfer learning
+
+When trying other models, the main two questions I tried answering were (i) which combinations of parameters will be the most suitable for the task at hand and (ii) will there be a model that significantly outperforms the competition?
+
+To answer both, I tested alongside AlexNet four different models:
+
+- ResNet18 (\(\approx 11.7\) million parameters)
+- DenseNet121 (\(\approx 8.0\) million parameters)
+- EfficientNet V2 Small (\(\approx 21.5\) million parameters)
+- MobileNet V3 Large (\(\approx 5.5\) million parameters)
+
+To streamline the hyperparameter optimization, I encapsulated the training logic within a custom =RayTuner= class. This class defines a comprehensive search space that tunes not only the optimizer parameters (learning rate, momentum, and weight decay) but also the data augmentation pipeline itself. Regarding the augmentation strategy, I subsequently allowed Ray to tune the intensity of affine transformations (degrees, translation, and scaling), color jitter (brightness, contrast, saturation, hue), and the probability of applying Gaussian blur (with a fixed kernel size of 3). However, for the initial training of the four models—which corresponds to the results displayed here—the data augmentation parameters were kept fixed, as shown in the code below:
+
+#+begin_src python
+# Configuration of the fixed data augmentation
+# transforms used during the initial training phase (snippet).
+# 1. Handle missing config (default values)
+cfg = config if config is not None else {}
+# 2. Extract Affine Params
+p_flip = cfg.get("horizontal_flip_chance", 0.5)
+deg = cfg.get("affine_deg", 15)
+transl = cfg.get("affine_transl", 0.1)
+#...
+#+end_src
+
+Together with the search space configuration of Fig.\ref{fig:ray-search-space} I used an external json config, as mentioned before. Much like the AlexNet config, this external config contains information that has nothing to do with the tuning but are nonetheless needed to execute it.
+
+#+CAPTION: Visualization of the external json config
+#+NAME:   fig:rayconfig
+[[../images/puml-json-config-visualization.png]]
+
+Based on the received model name, the =load_model= method instantiated the requested model, froze /every/ parameter and replaced the classifier head changing the output units to the number of classes we had.
+
+Additionally, I introduced a boolean hyperparameter =use_class_weighting= which, when enabled, computes balanced weights inversely proportional to class frequencies (\(N_{samples} / (N_{classes} \times N_{class\_samples})\)) to mitigate dataset imbalance. The tuning process utilized the =ASHAScheduler= to aggressively terminate underperforming trials based on the validation loss score, ensuring computational efficiency. Once the best configuration was identified, the script automatically reloaded the optimal checkpoint to perform a final, comprehensive evaluation on the held-out test set.
+
+#+CAPTION: Visualization of the Ray Tune search space and hyperparameter ranges used for the four models.
+#+NAME:   fig:ray-search-space
+[[../images/rayconfig.png]]
+
+#+begin_export latex
+\begin{figure}[h!]
+    \centering
+    \begin{subfigure}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../images/best_model_analysis_densenet121.png}
+        \caption{DenseNet121 Analysis}
+        \label{fig:analysis-densenet}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../images/best_model_analysis_efficientnet_v2.png}
+        \caption{EfficientNetV2 Analysis}
+        \label{fig:analysis-efficientnet}
+    \end{subfigure}
+
+    \par\smallskip
+
+    \begin{subfigure}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../images/best_model_analysis_MobileNet.png}
+        \caption{MobileNet Analysis}
+        \label{fig:analysis-mobilenet}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../images/best_model_analysis_resnet18.png}
+        \caption{ResNet18 Analysis}
+        \label{fig:analysis-resnet}
+    \end{subfigure}
+
+    \caption{Comparative training analysis of the best model instances (selected based on best F1 score). Each subfigure displays metrics including Loss, Accuracy, overall F1 score, and class-wise F1 scores over epochs. Mind the scale when comparing the graphs.}
+    \label{fig:model-analysis-grid}
+\end{figure}
+#+end_export
+
+Looking at the performance of the best configuration for each model we are led to believe that *MobileNet V3 outperforms the competition whilst being a smaller model*. This was a really interesting result to obtain. One reason for this may lie in the fact that since the majority of the parameters were frozen MobileNet was able to adapt a larger proportion of its weights and biases to the current set (given its smaller classifying head). Of course, this would not change the fact that while being small it performed quite well.
+
+#+begin_export latex
+\begin{figure}[h!]
+\centering
+% --- Row 1 ---
+% Top Left: DenseNet121
+\begin{subfigure}[t]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{../images/hyperparameters-analysis-densenet121.png}
+\caption{DenseNet121 Hyperparameter Analysis}
+\label{fig:hyper-densenet}
+\end{subfigure}
+\hfill
+% Top Right: EfficientNet V2
+\begin{subfigure}[t]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{../images/hyperparameters-analysis-efficientnet_v2.png}
+\caption{EfficientNetV2 Hyperparameter Analysis}
+\label{fig:hyper-efficientnet}
+\end{subfigure}
+
+\par\bigskip % Vertical space between rows
+
+% --- Row 2 ---
+% Bottom Left: MobileNet
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../images/hyperparameters-analysis-MobileNet.png}
+    \caption{MobileNet V3 Hyperparameter Analysis}
+    \label{fig:hyper-mobilenet}
+\end{subfigure}
+\hfill
+% Bottom Right: ResNet18
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../images/hyperparameters-analysis-resnet18.png}
+    \caption{ResNet18 Hyperparameter Analysis}
+    \label{fig:hyper-resnet}
+\end{subfigure}
+
+\caption{Hyperparameter tuning analysis for the four models. Each panel visualizes the impact of learning rate, class weighting, and augmentation on the F1 score, alongside the best confusion matrix obtained.}
+\label{fig:hyperparameter-analysis-grid}
+
+
+\end{figure}
+#+end_export
+
+Looking at the impact of each hyperparameter for each model, we note that:
+
+- Data augmentation did not provide much improvement in the performance of any model, excluding DenseNet and MobileNet, which show that in some configurations performance can be enhanced by additional transforms. What is important to note to comprehend this result is that in any case data augmentation was always applied: the transforms defined for the specific model were always applied.
+- Not all models are sensitive to class weighting. Those that are affected by it - DenseNet and ResNet for the most part - show that it helps stabilize the results but it does not provide a performance edge over uniform weighting, which however is not directly linked to better performance since the results span over the entire range of F1 Score. In short, whenever weighting matters, it helps reduce variability in results, generally for the better.
+- A low learning rate significantly impairs the ability of the models to learn effectively. This is probably related to the constraint on the number of epochs, fifty in total.
+- It appears hard to tell which subsection of search space for momentum and weight decay could provide better result. To explore this aspect in more detail, the sampling of the two parameters should be changed to uniform, since that may bring to light a clearer picture for the two parameters.
+
+** Conclusions
+
+All things considered, I decided to run new tests with MobileNet V3 and AlexNet. This time, the learning rate search space was shrunk to match the subsection with better performance. The head of both models' classifiers was extended to allow them to learn more. Both models were tested once again using RayTune to spot the new best parameters given this change in the classifier structure. Since the number of trials was quite high (64 trials total. This was also the case for the previous tests ran) I was reasonably convinced that if there were a configuration of MobileNet that outperformed AlexNet, which I expected to be better, I would find it.
+
+#+begin_export latex
+\begin{figure}[h!]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+\centering \includegraphics[width=\textwidth]{../images/best_model_analysis_alexnet_retrained_from-scratch.png} \caption{AlexNet (From Scratch) Training Analysis} \label{fig:final-alexnet}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+\centering \includegraphics[width=\textwidth]{../images/best_model_analysis_mobilenet_v3_retrained_from-scratch.png}
+\caption{MobileNet V3 (Retrained Deeper) Training Analysis} \label{fig:final-mobilenet}
+\end{subfigure}
+\caption{Final comparison between the best AlexNet and MobileNet V3 configurations. AlexNet shows a smoother convergence and slightly higher peak accuracy, while MobileNet exhibits more volatility in validation metrics. Mind the scale when comparing the plots.} \label{fig:final-model-comparison}
+\end{figure}
+#+end_export
+
+As shown in Fig.\ref{fig:final-model-comparison}, my expectations were largely met: AlexNet performed better in terms of stability and final accuracy on the validation set using the same random seed (\(24\)) that I used for MobileNet. While MobileNet V3 reached competitive accuracy levels (peaking around 95%), AlexNet demonstrated a faster and smoother convergence, ultimately settling at a higher accuracy (\(\approx 96.8\%\)) and F1 score. If I were to repeat these experiments, I would add the choice of the random seed into Ray's search space to mitigate initialization bias, a strategy I subsequently adopted for the regression tasks.
+
+*** Saliency Map Analysis and Model Interpretability
+
+To ensure that the superior performance of AlexNet was grounded in relevant features rather than background noise, I implemented a script to generate Saliency Maps. Using the gradient of the predicted class score with respect to the input image, I visualized which pixels contributed most to the model's decision.
+
+The process involved a forward pass to get the score of the predicted class, followed by a backward pass to compute the gradients:
+\begin{equation} S = \max_{c} |\nabla_{x} Score_{predicted}| \end{equation}
+
+where we take the maximum absolute value across the color channels to obtain a single intensity map.
+
+#+CAPTION: Saliency Map inference on the test set using the best AlexNet model. The confusion matrix confirms high accuracy, though some ambiguity remains between 'goalspot' and 'centerspot'. The saliency maps show the model correctly focusing on the object of interest rather than the green field background.
+#+NAME: fig:alexnet-saliency
+#+ATTR_LATEX: :width 0.9\textwidth
+[[../images/alexnet-from-scratch-inference.png]]
+
+The results in Figure \ref{fig:alexnet-saliency} are decently encouraging. The saliency maps indicate that the model focuses distinctively on the relevant objects—the texture of the ball, the edges of the robot, and the white lines of the goalpost—rather than memorizing the grass patterns or background noise.
+
+*** Final Verdict: Performance vs. Efficiency
+
+While AlexNet statistically "won" this comparison, we must consider the deployment context. The images for this dataset are drawn from the RoboCup robots. If the ultimate goal were to embed these models on the robots' onboard camera, would AlexNet really be the safest bet?
+Given this supposed constraint, the marginal gain in accuracy provided by AlexNet may not justify the significant increase in computational cost and memory footprint. For a robot that must make decisions in milliseconds on limited hardware, MobileNet V3 likely represents the better trade-off, offering near-AlexNet performance at a fraction of the cost.
+
+Nevertheless, strictly from the perspective of classification accuracy for this report, AlexNet remains the best-performing model I trained.
+
+* Regression
+** The Idea and the Dataset
+As already mentioned in more than one section, learning the real function for the problem is hard. This is why I decided to explore a variation of the original problem which was to predict at least one of the centers for a class inside an image. Initially, I tried feeding the images without the class even though I was expecting one center of a specific class. In another setting, I split the learner in five different smaller models that specialized in recognizing centers of one class only. This, without much of a surprise, yields better performance. What's interesting to see, however, is how good the first learner may try and approximate the one to many mapping we discussed [[*Initial Intuition][at the start]]. More on this in Sect.[[*Afterword]].
+
+As said before (once again!) in Sect.[[*Introduction]], for this specific task I did not use any pretrained model nor a given structure. Whilst I ended up using /Adaptive Average Pooling/, which technically makes my models invariant to the input size up to a certain extent, I decided to scale all the "upper" images /down/ to the resolution of "lower" images. Even though I initially wanted to do the opposite, what I found out is that the \(8 GB\) of VRAM of my laptop were not sufficient to handle such high volume images. For this reason I opted for downscaling, even though the dataset wrapper I made for regression actually supports up-scaling. Scaling is carried out using PyTorch =resize= function, interpolating bilinearly.
+
+Before writing the RayTune script for Regression, I decided how I wanted to structure both models with the RayTune Regression Script in mind, which would have later picked the best values for the following parameters:
+
+- \(k_1\) the kernel size of the first two convolutional layers =conv1= and =conv2=;
+- \(k_3\) the kernel size for =conv3= and =conv4=;
+- \(k_5\) the kernel size for =conv5=;
+- \(c\) the number of channels of the first convolutional layer. As for the other layers, I decided on a geometric progression (\(c, 2c, 2^2 c, 2^4 c\)) which I did not let Ray tune to avoid creating an excessively large search space.
+- \(f_1\) and \(f_2\), which are the reduction factors for the three fully connected layers that follow the fifth kernel - after average pooling. This means that the first fully connected layer =fc1= has \(2^4c\) input units (each channel is averaged into a single value) and the output units are \(2^4c / f_1\). Then the output of the second later =fc2= is \(2^4 c/f_1f_2\) and the third layer has output size \(2\), i.e. the \((x,y)\) coordinates of the predicted center.
+
+As for the smaller models, I dropped =conv2= and =conv4= and therefore reduced the channel progression to \(c, 2c, 4c\). I then let RayTune pick a value for each parameter, including those that had to do with the optimizer, which for this task was ADAM once again. The loss function is a custom MSE loss on the closest center with respect to the one predicted by the model.
+
+Finally, the dataset was also built to offer a =simplify= flag at creation time, which automatically discarded images that contained more that one object per class. While this made the problem obviously easier, I found it more interesting to concentrate time and effort into other testing.
+
+** Testing the big model
+
+For the single, monolithic regressor, I analyzed the impact of hyperparameters on \(R^2\) score and training time.
+
+As seen in the general analysis below, the model favored a learning rate around \(10^{-3}\), with lower values failing to converge effectively within the epoch limit. Interestingly, while a larger batch size (\(32\)) appeared slightly more stable, the most significant trade-off was observed in the channel size (c). Increasing c from \(16\) to \(32\) yielded a noticeable improvement in \(R^2\), but it came at a drastic cost in training time—jumping from a median of \(\approx 200s\) to over \(1000 s\).
+
+#+begin_export latex
+\begin{figure}[h!]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+\centering \includegraphics[width=\textwidth]{../images/analysis_spqr_regression_run_03_classifier.png}
+\caption{Impact of Channel Size and FC factors on Big Model} \label{fig:reg-big-classifier}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+\centering \includegraphics[width=\textwidth]{../images/analysis_spqr_regression_run_03_features.png}
+\caption{Kernel Size Analysis for Big Model}
+\label{fig:reg-big-features}
+\end{subfigure}
+\caption{Hyperparameter analysis for the single "Big" regressor. Note the significant computational cost increase with channel size 32 (Red boxplot, left).} \label{fig:reg-big-analysis}
+\end{figure}
+#+end_export
+
+Regarding the architecture, the best performance was achieved using larger kernels in the early layers (\(k_1 = 7\)) and keeping the subsequent kernels the "same" size, rather than reducing them immediately. This suggests that preserving the receptive field early on was crucial for capturing the spatial context of the objects.
+
+The best configuration for this approach achieved an \(R^2\) Score of \(\approx 0.50\) and a Pixel Error of \(\approx 60px\). While the loss decreased steadily, the \(R^2\) score plateaued, indicating that the model struggled to generalize the "one-to-many" mapping.
+
+#+CAPTION: Training metrics for the best configuration.
+#+NAME: fig:reg-big-best
+#+ATTR_LATEX: :width 0.8\textwidth
+[[../images/analysis_spqr_regression_run_03_best_model.png]]
+
+** Testing the small ensemble
+
+For the ensemble approach, I trained five smaller, specialized models. A key difference in this training phase was the introduction of valid padding into the search space. In fact, I thought that this could help slim out the computational toll on my machine. As it turned out during testing, out of the one hundred trials I allowed RayTune to run, 99 had =valid= padding and the only configuration that had padding equal to =same= failed due to excessive VRAM requirements. For this reason I did not try to test the models with same padding again.
+
+On a similar note, the metrics presented here for the smaller model were obtained on a normalized image set with mean and standard deviation computed on the dataset itself, whereas the previous monolith learner used mean and standard deviations coming from the ImageNet dataset. While the ImageNet normalization is actually recommended from the PyTorch community[cite:@noauthor_fcn_nodate], I decided to try normalizing the dataset myself. The numbers obtained were not very far off those from ImageNet either (they can be read in the tuners inside the =Regression= folder).
+
+#+CAPTION: Analysis of the Small Ensemble
+#+NAME: fig:reg-small-analysis
+#+ATTR_LATEX: :width 0.8\textwidth
+[[../images/analysis_spqr_regression_s_run_06_features.png]]
+
+The ensemble outperformed the monolithic model significantly. The best configuration achieved a Global R2 Score of \(\approx 0.75\) on validation and reduced the Pixel Error to \(\approx 46px\). By splitting the task, the model could dedicate specific weights to the visual features of "robots" versus "balls," removing the ambiguity that confused the single regressor.
+
+#+CAPTION: Training metrics for the best "Small Ensemble" configuration. Note the higher stability and final \(R^2\) score compared to the big model.
+#+NAME: fig:reg-small-best
+#+ATTR_LATEX: :width 0.8\textwidth
+[[../images/analysis_spqr_regression_s_run_06_best_model.png]]
+
+** Final Results and Conclusions
+
+#+begin_export latex
+\begin{figure}[h!]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{../images/centers_ball_3.png}
+\caption{Accurate Prediction}
+\label{fig:ball-good}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{../images/centers_ball_2.png}
+\caption{Inaccurate Prediction}
+\label{fig:ball-bad}
+\end{subfigure}
+\caption{Inference results on the test set using the best Ensemble configuration. While the model correctly identifies the ball in (a), it fails significantly in (b), predicting a point far from the actual object despite the relatively clear scene.} \label{fig:regression-inference}
+\end{figure}
+#+end_export
+
+Despite the ensemble reaching a global \(R^2\) score of around \(0.75\) — which suggests a decent fit — a qualitative analysis of the predictions on random test samples paints a less convincing picture.
+
+To verify the model's capabilities, I visualized the predicted centers against the ground truth on unseen images. As shown in Fig.\ref{fig:regression-inference}, the results are not always consistent.
+
+In cases like Fig.\ref{fig:ball-good}, the prediction aligns almost perfectly with the object's center. However, Fig.\ref{fig:ball-bad} demonstrates a significant failure case where the prediction is far off, even though there is only one object to match, the ball. This discrepancy makes me wonder what the model is actually learning.
+
+A probable cause for this behavior lies in the formulation of the loss function itself. By defining the loss as the distance to the closest ground truth point, we effectively make the target dynamic during the early stages of training. If the model's initial random guess lies between two objects, the optimal prediction may either oscillate between the two centers or stay in the middle.
+
+This ambiguity may prevent the model from learning a robust feature detector that maps "ball features" to "coordinates". Instead, it may very well be that the model is converging to a spatial average that statistically minimizes the loss across the training set, essentially learning a "safe guess" strategy. This would explain why it performs well when the object happens to align with this learned average (as in the first image) but fails when the object's position deviates from that statistical norm (as in the second). Another great experiment would be to shuffle the class labels and use models trained on one class for the prediction of centers of other classes. If the results were to be similar to the ones we obtained in the case presented, that would mean the ensemble did not actually learn the class concepts I was hoping it would learn.
+
+* Afterword
+** Further works
+Many ideas for further testing have been proposed throughout the report; for this reason, some of them are not repeated here for brevity.
+
+While the classification task may also have been tackled in other ways, it is the Regression part that, in my opinion, deserves further treatment. As mentioned, one possibility would be to test the monolith model on a simplified dataset - only one object per class in each image - to see if the performance would effectively increase much (even though we have seen before that even in images with one object only performance was not optimal). Another experiment would consist in training the same model over the entire image, without splitting the centers based on their class: since the monolith does not train on class knowledge it may even be fairer to train using this strategy. However, since the original request was to match centers for each object, I thought that the reformulation of the task (see Sect.[[*The idea and The Dataset]]) was already a sufficient relaxation of the problem.
+
+If I had to solve the problem for a real use, I would in any case use /object detection/ models, both with and without transformers. Matching the actual bounding boxes is in my opinion probably a more satisfying solution: one could use the given bounding boxes as the ground truth for a YOLO or RCNN model; then, during inference, the bounding boxes would be returned instead of the centers, which could obviously be obtained through simple averaging from the boxes.
+
+** Improvements
+
+*** What went better with respect to the previous homework
+
+Here are two small subsections about the improvements which have been made with respect to the first homework. Even though this is mostly a positive section, more can be done to further improve the quality of the work. Since the critiques would mostly be about further improving in the areas I am about to mention as improvements, I leave them implicit. In any way, I hope the honesty and self critique I used throughout the whole work will be appreciated.
+
+**** Generative Artificial Intelligence (Why this is not a Luddist talk)
+In the conclusions of the previous homework, I pointed out how the use of generative artificial intelligence for code generation impaired my ability to actually own the scripts I used for training.
+
+By getting back to the documentation and the available tutorials, I was actually able to build something I could fully understand and control. Moreover, the research process itself allowed me to discover new tools I probably would not have encountered if I decided not to try making the code myself (RayTune is the precise example of this). To be honest, the tutorials offered a great starting point and it was not necessary to write the code starting from a blank document. Nonetheless, getting the scripts to work for my use case was something I had to mostly figure out on my own.
+
+This being a homework about machine learning, I also want to point out that my observations about code generation tools do not come from a place of skepticism or Luddism. As for any other tool, one should not think of it as inherently bad or good, since it is the use and the objective that determines its worth. In this case, since the objective was to learn something new and to practice all the skills needed to solve machine learning problems, a blind use of generative tools is probably not a good idea (in fact, in the previous work I eventually needed to rewrite the code myself to understand it and then change it).
+
+**** Project Management
+With respect to the first homework, I also improved the scoping and project management part. Even though the length of the report is still well after ten pages, this time I was able to discuss most of the experiments I carried out. Moreover, I also think that this time I was able to analyze more in depth what I tested, so this certainly was an improvement.
+
+
+** Final note
+I want to honestly thank whoever took the time to read through the mistakes made in this work - as well as the previous one - and exerted righteous judgment upon it, despite its length and my sometimes quirky (yet very intentional) writing style. The two assignments have been a practice ground I fondly appreciated.
+
+* Bibliography
+\label{sec:biblio}
+#+print_bibliography:

@@ -1,0 +1,39 @@
+{
+    "paths": {
+        "model_save_path": "alexnet-ray-model.pth",
+        "plot_save_path": "alexnet-ray-training-diagrams",
+        "log_file": "alexnet-ray-training.log"
+    },
+    "model": {
+        "name": "alexnet",
+        "num_classes": 5,
+        "pretrained": true
+    },
+    "data": {
+        "split_ratios": [0.7, 0.15, 0.15],
+        "batch_size": 124,
+        "num_workers": 2
+    },
+    "training": {
+        "epochs": 50,
+        "learning_rate": 0.001,
+        "weight_decay": 0.0001,
+        "momentum" : 0.9,
+        "optimizer": "adam",
+        "criterion": "cross_entropy",
+        "scheduler": {
+            "name": "ReduceLROnPlateau",
+            "mode": "min",
+            "factor": 0.5,
+            "patience": 3
+        }
+    },
+    "early_stopping": {
+        "patience": 7,
+        "monitor": "val_loss"
+    },
+    "plotting": {
+        "figsize": [24, 8],
+        "dpi": 300
+    }
+}
